@@ -1,17 +1,20 @@
 import { prisma } from "@/lib/prisma";
-import { getWorkingDaysInMonth, isWeekend } from "./date-utils";
+import { getWorkingDaysInMonth } from "./date-utils";
 
 interface SalaryCalculation {
   baseSalary: number;
   workingDays: number;
   presentDays: number;
+  halfDays: number; // Days counted as half (explicit HALF_DAY, or late beyond the half-day threshold)
   absentDays: number; // Days with no record and no leave
-  leaveDays: number; // Days with approved leave
+  leaveDays: number; // Days with approved leave (paid or unpaid)
+  unpaidLeaveDays: number; // Subset of leaveDays that are UNPAID and therefore deducted
   rejectedLeaveDays: number; // Days with rejected leave
   lateCount: number;
   totalLateMinutes: number;
   lateDeductions: number;
-  leaveDeductions: number;
+  halfDayDeductions: number;
+  leaveDeductions: number; // Deductions from unpaid leave
   absentDeductions: number;
   sandwichDays: number;
   sandwichDeductions: number;
@@ -52,54 +55,82 @@ export async function calculateSalary(
   const hourlyRate = dailyRate / hoursPerDay;
   const minuteRate = hourlyRate / 60;
 
+  // Attendance policy (client-confirmed, admin-configurable in Settings).
+  // Lateness is measured from the official reporting time plus the grace period.
+  const [reportH, reportM] = (settings.reportingTime || "10:00")
+    .split(":")
+    .map(Number);
+  const graceMinutes = settings.graceMinutes ?? 0;
+  const halfDayThresholdMinutes = settings.halfDayThresholdMinutes ?? 240;
+  const halfDayFraction = settings.halfDayDeductionFraction ?? 0.5;
+  const lateDeductionType = settings.lateDeductionType || "PROPORTIONAL";
+  const lateFixedAmount = settings.lateFixedAmount ?? 0;
+
   // Get date range for the month
   const startDate = new Date(year, month - 1, 1);
   const endDate = new Date(year, month, 0);
 
   // Get all necessary data in parallel
-  const [attendanceRecords, approvedLeaveRequests, rejectedLeaveRequests] = await Promise.all([
-    prisma.attendanceRecord.findMany({
-      where: {
-        userId,
-        date: {
-          gte: startDate,
-          lte: endDate,
+  const [attendanceRecords, approvedLeaveRequests, rejectedLeaveRequests, approvedLateRequests] =
+    await Promise.all([
+      prisma.attendanceRecord.findMany({
+        where: {
+          userId,
+          date: {
+            gte: startDate,
+            lte: endDate,
+          },
         },
-      },
-    }),
-    prisma.leaveRequest.findMany({
-      where: {
-        userId,
-        status: "APPROVED",
-        OR: [
-          {
-            startDate: { lte: endDate },
-            endDate: { gte: startDate },
-          },
-        ],
-      },
-    }),
-    prisma.leaveRequest.findMany({
-      where: {
-        userId,
-        status: "REJECTED",
-        OR: [
-          {
-            startDate: { lte: endDate },
-            endDate: { gte: startDate },
-          },
-        ],
-      },
-    }),
-  ]);
+      }),
+      prisma.leaveRequest.findMany({
+        where: {
+          userId,
+          status: "APPROVED",
+          OR: [
+            {
+              startDate: { lte: endDate },
+              endDate: { gte: startDate },
+            },
+          ],
+        },
+      }),
+      prisma.leaveRequest.findMany({
+        where: {
+          userId,
+          status: "REJECTED",
+          OR: [
+            {
+              startDate: { lte: endDate },
+              endDate: { gte: startDate },
+            },
+          ],
+        },
+      }),
+      // Approved late requests waive that day's late deduction (client-confirmed).
+      prisma.lateApprovalRequest.findMany({
+        where: {
+          userId,
+          status: "APPROVED",
+          date: { gte: startDate, lte: endDate },
+        },
+      }),
+    ]);
+
+  const approvedLateDates = new Set(
+    approvedLateRequests.map((r) => r.date.toISOString().split("T")[0])
+  );
 
   // Initialize counters
   let presentDays = 0;
+  let halfDays = 0;
   let absentDays = 0;
   let leaveDays = 0;
+  let unpaidLeaveDays = 0;
   let rejectedLeaveDays = 0;
   let lateCount = 0;
   let totalLateMinutes = 0;
+  let lateDeductions = 0;
+  let halfDayDeductions = 0;
   let consecutiveLeaveDays = 0;
   let maxConsecutiveLeave = 0;
   // Tracks which working days were unapproved absences (for the sandwich rule).
@@ -128,6 +159,8 @@ export async function calculateSalary(
     };
     const approvedLeave = approvedLeaveRequests.find(dayWithinLeave);
     const rejectedLeave = rejectedLeaveRequests.find(dayWithinLeave);
+    const lateWaived =
+      (settings.approvedLateWaivesDeduction ?? true) && approvedLateDates.has(dateStr);
 
     // Skip Sundays - they are automatically non-working days with pay
     if (dayOfWeek === 0) {
@@ -157,35 +190,60 @@ export async function calculateSalary(
     }
 
     if (attendance) {
-      // Check attendance status
       if (attendance.status === "ABSENT") {
         // Explicitly marked as absent - count as absent day
         absentDays++;
         absentByDay[day] = true;
         consecutiveLeaveDays = 0;
+      } else if (attendance.status === "HALF_DAY") {
+        // Explicit half-day - deduct the configured fraction, no separate late cut.
+        halfDays++;
+        halfDayDeductions += halfDayFraction * dailyRate;
+        consecutiveLeaveDays = 0;
       } else {
-        presentDays++;
         consecutiveLeaveDays = 0;
 
-        // Late arrival: count every minute after the configured start time
-        // (from check-in), regardless of the stored flag, so the deduction is
-        // always accurate — e.g. checking in 1 hour late adds 60 late minutes.
+        // Compute lateness in minutes from the official reporting time + grace.
+        let lateMinutes = 0;
         if (attendance.checkInTime) {
           const expectedTime = new Date(currentDate);
-          expectedTime.setHours(startH, startM, 0, 0);
+          expectedTime.setHours(reportH, reportM, 0, 0);
           const lateMs = attendance.checkInTime.getTime() - expectedTime.getTime();
-          const lateMinutes = Math.max(0, Math.floor(lateMs / (1000 * 60)));
+          lateMinutes = Math.max(0, Math.floor(lateMs / (1000 * 60)) - graceMinutes);
+        }
+
+        if (lateWaived) {
+          // Approved late request — full present day, no deduction, no half-day downgrade.
+          presentDays++;
+        } else if (lateMinutes >= halfDayThresholdMinutes) {
+          // Late beyond the half-day threshold → treat the day as a half-day.
+          halfDays++;
+          halfDayDeductions += halfDayFraction * dailyRate;
+        } else {
+          presentDays++;
           if (lateMinutes > 0) {
             lateCount++;
             totalLateMinutes += lateMinutes;
+            if (settings.autoDeductLateArrival) {
+              if (lateDeductionType === "PROPORTIONAL") {
+                lateDeductions += lateMinutes * minuteRate;
+              } else if (lateDeductionType === "FIXED") {
+                lateDeductions += lateFixedAmount;
+              }
+              // "NONE" → no late deduction.
+            }
           }
         }
       }
     } else if (approvedLeave) {
-      // Approved leave - no deduction
+      // Approved leave. Paid leave never reduces salary; UNPAID leave deducts a
+      // full day (client-confirmed) when enabled in settings.
       leaveDays++;
       consecutiveLeaveDays++;
       maxConsecutiveLeave = Math.max(maxConsecutiveLeave, consecutiveLeaveDays);
+      if (approvedLeave.leaveType === "UNPAID" && (settings.unpaidLeaveDeductsFullDay ?? true)) {
+        unpaidLeaveDays++;
+      }
     } else if (rejectedLeave) {
       // Rejected leave - count as absent
       rejectedLeaveDays++;
@@ -226,35 +284,34 @@ export async function calculateSalary(
   }
   const sandwichDeductions = sandwichDays * dailyRate;
 
-  // Calculate deductions. Late arrival is deducted proportionally
-  // (1 hour late = 1 hour's pay) when auto-deduction is enabled in settings.
-  const lateDeductions = settings.autoDeductLateArrival ? totalLateMinutes * minuteRate : 0;
   const absentDeductions = absentDays * dailyRate;
-  
-  // Approved leave never reduces salary — including any weekend it spans.
-  // (Only UNAPPROVED absences drive the absent and Sunday-cut deductions above.)
-  const leaveDeductions = 0;
+  // Unpaid approved leave is deducted a full day each.
+  const leaveDeductions = unpaidLeaveDays * dailyRate;
 
   // Round each money value to 2 decimals (paise), then derive the total from the
   // rounded parts so the breakdown always adds up exactly (no lost/extra paise).
   const round2 = (n: number) => Math.round(n * 100) / 100;
   const rLate = round2(lateDeductions);
+  const rHalfDay = round2(halfDayDeductions);
   const rAbsent = round2(absentDeductions);
   const rLeave = round2(leaveDeductions);
   const rSandwich = round2(sandwichDeductions);
-  const rTotalDeductions = round2(rLate + rAbsent + rLeave + rSandwich);
+  const rTotalDeductions = round2(rLate + rHalfDay + rAbsent + rLeave + rSandwich);
   const rTotalSalary = round2(Math.max(0, baseSalary - rTotalDeductions));
 
   return {
     baseSalary,
     workingDays,
     presentDays,
+    halfDays,
     absentDays,
     leaveDays,
+    unpaidLeaveDays,
     rejectedLeaveDays,
     lateCount,
     totalLateMinutes,
     lateDeductions: rLate,
+    halfDayDeductions: rHalfDay,
     leaveDeductions: rLeave,
     absentDeductions: rAbsent,
     sandwichDays,

@@ -95,6 +95,17 @@ export function MarkAttendance() {
       return
     }
 
+    // A late deduction can only be computed from an actual check-in time, so
+    // require it when marking someone Late.
+    if (attendanceData.status === "LATE" && !attendanceData.checkInTime) {
+      toast({
+        title: "Check-in time required",
+        description: "Enter the actual check-in time so the late deduction can be calculated.",
+        variant: "destructive",
+      })
+      return
+    }
+
     setLoading(true)
     try {
       const response = await fetch("/api/admin/attendance/mark", {

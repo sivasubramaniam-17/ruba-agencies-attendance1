@@ -57,11 +57,43 @@ export async function PUT(request: NextRequest) {
       overtimeThreshold,
       autoDeductLateArrival,
       autoDeductLeave,
+      reportingTime,
+      graceMinutes,
+      lateDeductionType,
+      lateFixedAmount,
+      halfDayThresholdMinutes,
+      halfDayDeductionFraction,
+      unpaidLeaveDeductsFullDay,
+      approvedLateWaivesDeduction,
     } = data
 
     // Validate required fields
     if (!workingHoursStart || !workingHoursEnd) {
       return NextResponse.json({ error: "Working hours are required" }, { status: 400 })
+    }
+
+    // Normalise the attendance-policy fields (all optional; fall back to safe defaults).
+    const policy = {
+      reportingTime: (reportingTime || "10:00").toString(),
+      graceMinutes: Math.max(0, Number.parseInt(graceMinutes?.toString() || "0") || 0),
+      lateDeductionType: ["PROPORTIONAL", "FIXED", "NONE"].includes(lateDeductionType)
+        ? lateDeductionType
+        : "PROPORTIONAL",
+      lateFixedAmount: Math.max(0, Number.parseFloat(lateFixedAmount?.toString() || "0") || 0),
+      halfDayThresholdMinutes: Math.max(
+        0,
+        Number.parseInt(halfDayThresholdMinutes?.toString() || "240") || 240,
+      ),
+      halfDayDeductionFraction: Math.min(
+        1,
+        Math.max(0, Number.parseFloat(halfDayDeductionFraction?.toString() || "0.5") || 0.5),
+      ),
+      unpaidLeaveDeductsFullDay: unpaidLeaveDeductsFullDay === undefined
+        ? true
+        : Boolean(unpaidLeaveDeductsFullDay),
+      approvedLateWaivesDeduction: approvedLateWaivesDeduction === undefined
+        ? true
+        : Boolean(approvedLateWaivesDeduction),
     }
 
     // Check if settings exist
@@ -80,6 +112,7 @@ export async function PUT(request: NextRequest) {
           overtimeThreshold: Number.parseFloat(overtimeThreshold?.toString() || "8.0"),
           autoDeductLateArrival: Boolean(autoDeductLateArrival),
           autoDeductLeave: Boolean(autoDeductLeave),
+          ...policy,
           updatedAt: new Date(),
         },
       })
@@ -93,6 +126,7 @@ export async function PUT(request: NextRequest) {
           overtimeThreshold: Number.parseFloat(overtimeThreshold?.toString() || "8.0"),
           autoDeductLateArrival: Boolean(autoDeductLateArrival),
           autoDeductLeave: Boolean(autoDeductLeave),
+          ...policy,
           weekendDays: ["SUNDAY"],
           companyName: "Ruba Agencies",
         },

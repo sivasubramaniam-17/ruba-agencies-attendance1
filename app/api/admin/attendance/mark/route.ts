@@ -34,12 +34,24 @@ export async function POST(request: NextRequest) {
 
     // Calculate total hours if both check-in and check-out times are provided
     let totalHours = null
-    let overtimeHours = null
     if (checkInTime && checkOutTime) {
       const checkIn = new Date(`${date}T${checkInTime}`)
       const checkOut = new Date(`${date}T${checkOutTime}`)
       totalHours = (checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60)
-      overtimeHours = Math.max(0, totalHours - 8)
+    }
+
+    // Derive lateness from the actual check-in against the configured reporting
+    // time + grace, so an admin-marked late always carries an accurate isLate flag.
+    const settings = await prisma.systemSettings.findFirst()
+    const [reportH, reportM] = (settings?.reportingTime || "10:00").split(":").map(Number)
+    const graceMinutes = settings?.graceMinutes ?? 0
+    let isLate = status === "LATE"
+    if (checkInTime) {
+      const checkIn = new Date(`${date}T${checkInTime}`)
+      const threshold = new Date(`${date}T${checkInTime}`)
+      threshold.setHours(reportH, reportM, 0, 0)
+      threshold.setMinutes(threshold.getMinutes() + graceMinutes)
+      isLate = checkIn.getTime() > threshold.getTime()
     }
 
     // Check if attendance record already exists
@@ -68,7 +80,7 @@ export async function POST(request: NextRequest) {
           isManualEntry: true,
           checkInMethod: "ADMIN_MARKED",
           checkOutMethod: "ADMIN_MARKED",
-          isLate: status === "LATE",
+          isLate,
           updatedAt: new Date(),
         },
       })
@@ -88,7 +100,7 @@ export async function POST(request: NextRequest) {
           isManualEntry: true,
           checkInMethod: "ADMIN_MARKED",
           checkOutMethod: "ADMIN_MARKED",
-          isLate: status === "LATE",
+          isLate,
         },
       })
     }

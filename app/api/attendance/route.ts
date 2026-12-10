@@ -33,15 +33,21 @@ export async function POST(request: NextRequest) {
     })
 
     const now = new Date()
-    const workingHoursStart = new Date()
-    workingHoursStart.setHours(9, 15, 0, 0) // 9:15 AM late threshold
+
+    // Resolve the late threshold from configurable settings: reporting time + grace.
+    const settings = await prisma.systemSettings.findFirst()
+    const [reportH, reportM] = (settings?.reportingTime || "10:00").split(":").map(Number)
+    const graceMinutes = settings?.graceMinutes ?? 0
+    const lateThreshold = new Date()
+    lateThreshold.setHours(reportH, reportM, 0, 0)
+    lateThreshold.setMinutes(lateThreshold.getMinutes() + graceMinutes)
 
     if (action === "checkin") {
       if (attendanceRecord?.checkInTime) {
         return NextResponse.json({ error: "Already checked in today" }, { status: 400 })
       }
 
-      const isLate = now > workingHoursStart
+      const isLate = now > lateThreshold
 
       if (attendanceRecord) {
         attendanceRecord = await prisma.attendanceRecord.update({
@@ -86,8 +92,9 @@ export async function POST(request: NextRequest) {
       const totalHours = (now.getTime() - checkInTime.getTime()) / (1000 * 60 * 60)
       const overtimeHours = Math.max(0, totalHours - 8)
 
+      const [endH, endM] = (settings?.workingHoursEnd || "17:00").split(":").map(Number)
       const workingHoursEnd = new Date()
-      workingHoursEnd.setHours(17, 0, 0, 0) // 5:00 PM
+      workingHoursEnd.setHours(endH, endM, 0, 0)
       const isEarlyLeave = now < workingHoursEnd
 
       attendanceRecord = await prisma.attendanceRecord.update({
