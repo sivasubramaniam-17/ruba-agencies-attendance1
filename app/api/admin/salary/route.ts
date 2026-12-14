@@ -66,6 +66,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Pull the manual incentive (single source of truth) and fold it into the
+    // final payable. calculation.totalSalary is attendance net (base − deductions).
+    const incentiveRow = await prisma.technicianIncentive.findUnique({
+      where: {
+        userId_month_year: { userId, month: Number(month), year: Number(year) },
+      },
+    });
+    const incentiveAmount = incentiveRow?.amount ?? 0;
+    const finalPayable = Math.round((calculation.totalSalary + incentiveAmount) * 100) / 100;
+
     // Create or update salary record
     const salaryRecord = await prisma.salaryRecord.upsert({
       where: {
@@ -84,13 +94,19 @@ export async function POST(request: NextRequest) {
         presentDays: calculation.presentDays,
         absentDays: calculation.absentDays,
         leaveDays: calculation.leaveDays,
+        halfDays: calculation.halfDays ?? 0,
         lateCount: calculation.lateCount,
         totalLateMinutes: calculation.totalLateMinutes,
         lateDeductions: calculation.lateDeductions,
-        leaveDeductions: calculation.leaveDeductions,
-        uninformedLeaveDeductions: calculation.uninformedLeaveDeductions,
-        weekendDeductions: calculation.weekendLeaveDeductions,
-        totalSalary: calculation.totalSalary,
+        halfDayDeductions: calculation.halfDayDeductions ?? 0,
+        absentDeductions: calculation.absentDeductions ?? 0,
+        sandwichDeductions: calculation.sandwichDeductions ?? 0,
+        leaveDeductions: calculation.leaveDeductions ?? 0,
+        // Keep legacy column populated for backward-compatible reads.
+        weekendDeductions: calculation.sandwichDeductions ?? 0,
+        deductions: calculation.totalDeductions ?? 0,
+        incentiveAmount,
+        totalSalary: finalPayable,
       },
       update: {
         baseSalary: calculation.baseSalary,
@@ -98,13 +114,18 @@ export async function POST(request: NextRequest) {
         presentDays: calculation.presentDays,
         absentDays: calculation.absentDays,
         leaveDays: calculation.leaveDays,
+        halfDays: calculation.halfDays ?? 0,
         lateCount: calculation.lateCount,
         totalLateMinutes: calculation.totalLateMinutes,
         lateDeductions: calculation.lateDeductions,
-        leaveDeductions: calculation.leaveDeductions,
-        uninformedLeaveDeductions: calculation.uninformedLeaveDeductions,
-        weekendDeductions: calculation.weekendLeaveDeductions,
-        totalSalary: calculation.totalSalary,
+        halfDayDeductions: calculation.halfDayDeductions ?? 0,
+        absentDeductions: calculation.absentDeductions ?? 0,
+        sandwichDeductions: calculation.sandwichDeductions ?? 0,
+        leaveDeductions: calculation.leaveDeductions ?? 0,
+        weekendDeductions: calculation.sandwichDeductions ?? 0,
+        deductions: calculation.totalDeductions ?? 0,
+        incentiveAmount,
+        totalSalary: finalPayable,
       },
     });
 

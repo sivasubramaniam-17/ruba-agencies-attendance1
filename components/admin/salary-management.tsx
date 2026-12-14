@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import {
   Select,
   SelectContent,
@@ -38,6 +39,7 @@ interface SalaryRecord {
   presentDays: number;
   absentDays: number;
   leaveDays: number;
+  halfDays: number;
   lateCount: number;
   lateDeductions: number;
   leaveDeductions: number;
@@ -54,11 +56,14 @@ interface SalaryCalculation {
   baseSalary: number;
   workingDays: number;
   presentDays: number;
+  halfDays: number;
   absentDays: number;
   leaveDays: number;
+  unpaidLeaveDays: number;
   lateCount: number;
   totalLateMinutes: number;
   lateDeductions: number;
+  halfDayDeductions: number;
   leaveDeductions: number;
   absentDeductions: number;
   sandwichDays: number;
@@ -85,12 +90,42 @@ export function SalaryManagement() {
   );
   const [loading, setLoading] = useState(false);
   const [calculating, setCalculating] = useState(false);
+  const [incentive, setIncentive] = useState<number>(0);
+  const [incentiveRemarks, setIncentiveRemarks] = useState<string>("");
+  const [savingIncentive, setSavingIncentive] = useState(false);
   const { toast } = useToast();
 
   useEffect(() => {
     fetchEmployees();
     fetchSalaryRecords();
   }, [selectedMonth, selectedYear]);
+
+  // Load the saved incentive whenever the technician/month/year changes.
+  useEffect(() => {
+    if (!selectedEmployee) {
+      setIncentive(0);
+      setIncentiveRemarks("");
+      return;
+    }
+    const controller = new AbortController();
+    (async () => {
+      try {
+        const res = await fetch(
+          `/api/admin/incentives?userId=${selectedEmployee}&month=${selectedMonth}&year=${selectedYear}`,
+          { signal: controller.signal }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          const row = data.incentives?.[0];
+          setIncentive(row?.amount ?? 0);
+          setIncentiveRemarks(row?.remarks ?? "");
+        }
+      } catch {
+        /* ignore aborted/failed loads */
+      }
+    })();
+    return () => controller.abort();
+  }, [selectedEmployee, selectedMonth, selectedYear]);
 
   const fetchEmployees = async () => {
     try {
@@ -177,12 +212,57 @@ export function SalaryManagement() {
     }
   };
 
+  const saveIncentive = async () => {
+    if (!selectedEmployee) return;
+    try {
+      setSavingIncentive(true);
+      const response = await fetch("/api/admin/incentives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: selectedEmployee,
+          month: selectedMonth,
+          year: selectedYear,
+          amount: incentive,
+          remarks: incentiveRemarks,
+        }),
+      });
+      if (response.ok) {
+        toast({ title: "Success", description: "Incentive saved" });
+      } else {
+        const error = await response.json();
+        toast({
+          title: "Error",
+          description: error.error || "Failed to save incentive",
+          variant: "destructive",
+        });
+      }
+    } catch {
+      toast({ title: "Error", description: "Failed to save incentive", variant: "destructive" });
+    } finally {
+      setSavingIncentive(false);
+    }
+  };
+
   const saveSalaryRecord = async () => {
     if (!selectedEmployee || !calculation) {
       return;
     }
 
     try {
+      // Persist the incentive first so the salary record picks up the latest value.
+      await fetch("/api/admin/incentives", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          userId: selectedEmployee,
+          month: selectedMonth,
+          year: selectedYear,
+          amount: incentive,
+          remarks: incentiveRemarks,
+        }),
+      });
+
       const response = await fetch("/api/admin/salary", {
         method: "POST",
         headers: {
@@ -539,6 +619,16 @@ export function SalaryManagement() {
                         ₹{(calculation.absentDeductions ?? 0).toFixed(2)}
                       </span>
                     </div>
+                    {(calculation.halfDays ?? 0) > 0 && (
+                      <div className="flex justify-between">
+                        <span className="text-red-800">
+                          Half-Day Deductions ({calculation.halfDays}):
+                        </span>
+                        <span className="text-red-600">
+                          ₹{(calculation.halfDayDeductions ?? 0).toFixed(2)}
+                        </span>
+                      </div>
+                    )}
                     <div className="flex justify-between">
                       <span className="text-red-800">Leave Deductions:</span>
                       <span className="text-red-600">
@@ -566,24 +656,83 @@ export function SalaryManagement() {
 
                 <Separator />
 
-                {/* Final Salary */}
+                <Separator />
+
+                {/* Attendance salary (base − deductions) */}
+                <div className="flex justify-between text-sm">
+                  <span className="font-medium text-green-900">Attendance Salary:</span>
+                  <span className="text-green-700">
+                    ₹{calculation.totalSalary.toLocaleString()}
+                  </span>
+                </div>
+
+                {/* Monthly Incentive entry */}
+                <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
+                  <h4 className="font-medium text-amber-900">Monthly Incentive</h4>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="space-y-1">
+                      <Label htmlFor="incentiveAmount" className="text-xs">Amount (₹)</Label>
+                      <Input
+                        id="incentiveAmount"
+                        type="number"
+                        min={0}
+                        value={incentive}
+                        onChange={(e) => setIncentive(Number.parseFloat(e.target.value) || 0)}
+                      />
+                    </div>
+                    <div className="space-y-1">
+                      <Label htmlFor="incentiveRemarks" className="text-xs">Remarks</Label>
+                      <Input
+                        id="incentiveRemarks"
+                        value={incentiveRemarks}
+                        onChange={(e) => setIncentiveRemarks(e.target.value)}
+                        placeholder="Reason (optional)"
+                      />
+                    </div>
+                  </div>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={saveIncentive}
+                    disabled={savingIncentive}
+                    className="border-amber-300 text-amber-800 hover:bg-amber-100"
+                  >
+                    {savingIncentive ? "Saving..." : "Save Incentive"}
+                  </Button>
+                </div>
+
+                {/* Net Payable (attendance salary + incentive) */}
                 <div className="p-4 bg-green-50 rounded-lg border border-green-200">
                   <div className="flex justify-between items-center">
-                    <span className="text-lg font-bold text-green-900">
-                      Final Salary:
-                    </span>
+                    <span className="text-lg font-bold text-green-900">Net Payable:</span>
                     <span className="text-xl font-bold text-green-700">
-                      ₹{calculation.totalSalary.toLocaleString()}
+                      ₹{(calculation.totalSalary + (incentive || 0)).toLocaleString(undefined, {
+                        minimumFractionDigits: 2,
+                        maximumFractionDigits: 2,
+                      })}
                     </span>
                   </div>
                 </div>
 
-                <Button
-                  onClick={saveSalaryRecord}
-                  className="w-full bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700"
-                >
-                  Save Salary Record
-                </Button>
+                <div className="grid grid-cols-2 gap-3">
+                  <Button
+                    onClick={saveSalaryRecord}
+                    className="bg-gradient-to-r from-green-600 to-emerald-600 hover:from-green-700 hover:to-emerald-700"
+                  >
+                    Save Salary Record
+                  </Button>
+                  <Button
+                    variant="outline"
+                    onClick={() =>
+                      window.open(
+                        `/print/salary-statement?userId=${selectedEmployee}&month=${selectedMonth}&year=${selectedYear}`,
+                        "_blank"
+                      )
+                    }
+                  >
+                    Print Statement
+                  </Button>
+                </div>
               </CardContent>
             </Card>
           )}
@@ -623,6 +772,8 @@ export function SalaryManagement() {
                           <div className="text-sm text-muted-foreground mt-1">
                             Present: {record.presentDays}/{record.workingDays}{" "}
                             days
+                            {record.halfDays > 0 &&
+                              ` • Half: ${record.halfDays} days`}
                             {record.lateCount > 0 &&
                               ` • Late: ${record.lateCount} times`}
                             {record.leaveDays > 0 &&

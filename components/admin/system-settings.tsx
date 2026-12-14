@@ -22,6 +22,13 @@ interface SystemSettings {
   lateThreshold: number
   autoDeductLateArrival: boolean
   autoDeductLeave: boolean
+  reportingTime: string
+  graceMinutes: number
+  lateDeductionType: string
+  halfDayThresholdMinutes: number
+  halfDayDeductionFraction: number
+  unpaidLeaveDeductsFullDay: boolean
+  approvedLateWaivesDeduction: boolean
   createdAt: string
   updatedAt: string
 }
@@ -34,6 +41,13 @@ export function SystemSettings() {
     lateThreshold: 0, // No grace period
     autoDeductLateArrival: true,
     autoDeductLeave: true,
+    reportingTime: "10:00",
+    graceMinutes: 0,
+    lateDeductionType: "PROPORTIONAL",
+    halfDayThresholdMinutes: 240,
+    halfDayDeductionFraction: 0.5,
+    unpaidLeaveDeductsFullDay: true,
+    approvedLateWaivesDeduction: true,
   })
   const { toast } = useToast()
 
@@ -58,6 +72,13 @@ export function SystemSettings() {
         lateThreshold: 0, // Always 0 - no grace period
         autoDeductLateArrival: data.settings.autoDeductLateArrival ?? true,
         autoDeductLeave: data.settings.autoDeductLeave ?? true,
+        reportingTime: data.settings.reportingTime ?? "10:00",
+        graceMinutes: data.settings.graceMinutes ?? 0,
+        lateDeductionType: data.settings.lateDeductionType ?? "PROPORTIONAL",
+        halfDayThresholdMinutes: data.settings.halfDayThresholdMinutes ?? 240,
+        halfDayDeductionFraction: data.settings.halfDayDeductionFraction ?? 0.5,
+        unpaidLeaveDeductsFullDay: data.settings.unpaidLeaveDeductsFullDay ?? true,
+        approvedLateWaivesDeduction: data.settings.approvedLateWaivesDeduction ?? true,
       })
     }
   }, [data])
@@ -165,7 +186,14 @@ export function SystemSettings() {
                     id="workingHoursStart"
                     type="time"
                     value={formData.workingHoursStart}
-                    onChange={(e) => setFormData((prev) => ({ ...prev, workingHoursStart: e.target.value }))}
+                    onChange={(e) =>
+                      setFormData((prev) => ({
+                        ...prev,
+                        workingHoursStart: e.target.value,
+                        // Keep the reporting time in sync with the start time (still editable below).
+                        reportingTime: e.target.value,
+                      }))
+                    }
                     required
                   />
                 </div>
@@ -181,21 +209,108 @@ export function SystemSettings() {
                 </div>
               </div>
 
-              {/* Late Policy Information */}
-              <Card className="bg-red-50 border-red-200">
-                <CardContent className="pt-4">
-                  <div className="flex items-start gap-3">
-                    <AlertTriangle className="h-5 w-5 text-red-600 mt-0.5" />
-                    <div className="text-sm text-red-800">
-                      <div className="font-medium mb-1">Strict Late Policy</div>
-                      <div>
-                        No grace period - any late arrival will result in hourly salary deduction unless approved by
-                        admin. Employees can request approval for valid reasons.
-                      </div>
-                    </div>
+              {/* Attendance Policy */}
+              <div className="space-y-4">
+                <h4 className="font-medium text-violet-900">Attendance Policy</h4>
+                <div className="grid grid-cols-2 gap-4">
+                  <div className="space-y-2">
+                    <Label htmlFor="reportingTime">Official Reporting Time</Label>
+                    <Input
+                      id="reportingTime"
+                      type="time"
+                      value={formData.reportingTime}
+                      onChange={(e) => setFormData((prev) => ({ ...prev, reportingTime: e.target.value }))}
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      Follows the start time by default; edit to measure lateness from a different time.
+                    </p>
                   </div>
-                </CardContent>
-              </Card>
+                  <div className="space-y-2">
+                    <Label htmlFor="graceMinutes">Grace Period (minutes)</Label>
+                    <Input
+                      id="graceMinutes"
+                      type="number"
+                      min={0}
+                      value={formData.graceMinutes}
+                      onChange={(e) =>
+                        setFormData((prev) => ({ ...prev, graceMinutes: Number.parseInt(e.target.value) || 0 }))
+                      }
+                    />
+                    <p className="text-xs text-muted-foreground">No deduction until this many minutes late.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="halfDayThresholdMinutes">Half-Day Threshold (minutes late)</Label>
+                    <Input
+                      id="halfDayThresholdMinutes"
+                      type="number"
+                      min={0}
+                      value={formData.halfDayThresholdMinutes}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          halfDayThresholdMinutes: Number.parseInt(e.target.value) || 0,
+                        }))
+                      }
+                    />
+                    <p className="text-xs text-muted-foreground">Late beyond this is treated as a half-day.</p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label htmlFor="halfDayDeductionFraction">Half-Day Deduction (%)</Label>
+                    <Input
+                      id="halfDayDeductionFraction"
+                      type="number"
+                      min={0}
+                      max={100}
+                      value={Math.round(formData.halfDayDeductionFraction * 100)}
+                      onChange={(e) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          halfDayDeductionFraction: Math.min(1, Math.max(0, (Number.parseInt(e.target.value) || 0) / 100)),
+                        }))
+                      }
+                    />
+                    <p className="text-xs text-muted-foreground">Portion of a day's pay deducted for a half-day.</p>
+                  </div>
+                </div>
+                <p className="text-xs text-muted-foreground">
+                  Late deduction is <span className="font-medium">proportional</span> — each late minute (after grace)
+                  deducts that fraction of the day's pay. An approved late request waives the deduction.
+                </p>
+              </div>
+
+              <Separator />
+
+              <div className="space-y-4">
+                <h4 className="font-medium text-violet-900">Leave &amp; Late Rules</h4>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-1">
+                    <Label htmlFor="unpaidLeaveDeductsFullDay">Unpaid Leave Deducts Full Day</Label>
+                    <p className="text-sm text-muted-foreground">Treat approved unpaid leave like an absence.</p>
+                  </div>
+                  <Switch
+                    id="unpaidLeaveDeductsFullDay"
+                    checked={formData.unpaidLeaveDeductsFullDay}
+                    onCheckedChange={(checked) =>
+                      setFormData((prev) => ({ ...prev, unpaidLeaveDeductsFullDay: checked }))
+                    }
+                  />
+                </div>
+                <div className="flex items-center justify-between">
+                  <div className="space-y-1">
+                    <Label htmlFor="approvedLateWaivesDeduction">Approved Late Waives Deduction</Label>
+                    <p className="text-sm text-muted-foreground">
+                      An approved late request cancels that day's late deduction.
+                    </p>
+                  </div>
+                  <Switch
+                    id="approvedLateWaivesDeduction"
+                    checked={formData.approvedLateWaivesDeduction}
+                    onCheckedChange={(checked) =>
+                      setFormData((prev) => ({ ...prev, approvedLateWaivesDeduction: checked }))
+                    }
+                  />
+                </div>
+              </div>
 
               <Separator />
 
@@ -268,7 +383,7 @@ export function SystemSettings() {
             </CardContent>
           </Card>
 
-          {/* New Salary Deduction Rules */}
+          {/* Salary Deduction Rules — reflects the live configured policy above */}
           <Card className="border-red-200 bg-red-50">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-red-900">
@@ -280,10 +395,24 @@ export function SystemSettings() {
               <div className="space-y-2">
                 <div className="font-medium text-red-900">Late Arrival Policy:</div>
                 <ul className="space-y-1 text-red-800 list-disc list-inside ml-2">
-                  <li>Hourly deduction for any late arrival</li>
-                  <li>No grace period - immediate deduction</li>
-                  <li>Admin approval can waive deductions</li>
-                  <li>Employees can request approval with valid reasons</li>
+                  <li>Reporting time: {formData.reportingTime}</li>
+                  <li>
+                    Grace period:{" "}
+                    {formData.graceMinutes > 0 ? `${formData.graceMinutes} minutes` : "none"}
+                  </li>
+                  <li>
+                    Proportional deduction — each late minute (after grace) deducts that fraction of
+                    the day's pay
+                  </li>
+                  <li>
+                    Late beyond {formData.halfDayThresholdMinutes} minutes → half-day (
+                    {Math.round(formData.halfDayDeductionFraction * 100)}% of the day's pay)
+                  </li>
+                  <li>
+                    {formData.approvedLateWaivesDeduction
+                      ? "An approved late request waives the deduction"
+                      : "Approved late requests do not waive the deduction"}
+                  </li>
                 </ul>
               </div>
 
@@ -292,11 +421,14 @@ export function SystemSettings() {
               <div className="space-y-2">
                 <div className="font-medium text-red-900">Leave Policy:</div>
                 <ul className="space-y-1 text-red-800 list-disc list-inside ml-2">
-                  <li>One paid leave per month (informed only)</li>
-                  <li>Uninformed leaves: Full salary deduction</li>
-                  <li>Friday/Saturday leave: Sunday also deducted</li>
-                  <li>Monday leave: Sunday also deducted</li>
-                  <li>Weekend-adjacent leaves affect weekend pay</li>
+                  <li>Approved paid leave: no deduction</li>
+                  <li>
+                    {formData.unpaidLeaveDeductsFullDay
+                      ? "Unpaid leave: full day deducted"
+                      : "Unpaid leave: no deduction"}
+                  </li>
+                  <li>Absent / rejected leave: full day deducted</li>
+                  <li>An absence next to a Sunday also deducts that Sunday</li>
                 </ul>
               </div>
             </CardContent>
@@ -359,8 +491,10 @@ export function SystemSettings() {
                 <div className="text-sm text-green-800">
                   <div className="font-medium mb-1">Deduction Examples:</div>
                   <div>• 1 hour late = ₹{exampleRates.hourlyRate.toFixed(2)} deduction</div>
-                  <div>• 1 uninformed leave = ₹{exampleRates.dailyRate.toFixed(2)} deduction</div>
-                  <div>• Friday leave = ₹{(exampleRates.dailyRate * 2).toFixed(2)} deduction (Fri + Sun)</div>
+                  <div>
+                    • Half-day = ₹{(exampleRates.dailyRate * formData.halfDayDeductionFraction).toFixed(2)} deduction
+                  </div>
+                  <div>• 1 absent day = ₹{exampleRates.dailyRate.toFixed(2)} deduction</div>
                 </div>
               </div>
             </CardContent>
@@ -376,9 +510,15 @@ export function SystemSettings() {
             </CardHeader>
             <CardContent className="space-y-2 text-sm">
               <div className="flex items-center justify-between">
+                <span>Reporting Time:</span>
+                <Badge variant="outline" className="bg-violet-100 text-violet-800 border-violet-200">
+                  {formData.reportingTime}
+                </Badge>
+              </div>
+              <div className="flex items-center justify-between">
                 <span>Late Grace Period:</span>
-                <Badge variant="outline" className="bg-red-100 text-red-800 border-red-200">
-                  0 minutes (Strict)
+                <Badge variant="outline" className="bg-violet-100 text-violet-800 border-violet-200">
+                  {formData.graceMinutes} minutes
                 </Badge>
               </div>
               <div className="flex items-center justify-between">

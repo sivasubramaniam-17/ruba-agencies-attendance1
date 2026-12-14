@@ -38,8 +38,269 @@ model User {
   locationPings        LocationPing[]
   dailyDistances       DailyDistance[]
   dailyRoutes          DailyRoute[]
+  incentives           TechnicianIncentive[]
+  accountTransactions  AccountTransaction[]
+  advances             TechnicianAdvance[]
 
   @@map("users")
+}
+
+// Technician advance register (Phase 6). Authoritative source for advances and
+// outstanding balances. Outstanding = amount − Σ adjustments. Issuing an advance
+// is a loan (cash out), NOT a recognised salary expense, so it is tracked here
+// separately and never double-counted against salary.
+model TechnicianAdvance {
+  id          String              @id @default(cuid())
+  userId      String
+  issueDate   DateTime
+  amount      Float               @default(0)
+  remarks     String?
+  status      String              @default("OUTSTANDING") // OUTSTANDING | CLEARED
+  createdBy   String?
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+  user        User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  adjustments AdvanceAdjustment[]
+
+  @@index([userId])
+  @@index([issueDate])
+  @@map("technician_advances")
+}
+
+model AdvanceAdjustment {
+  id         String            @id @default(cuid())
+  advanceId  String
+  amount     Float             @default(0)
+  adjustedOn DateTime          @default(now())
+  month      Int
+  year       Int
+  source     String            @default("MANUAL") // MANUAL | PAYROLL
+  remarks    String?
+  createdBy  String?
+  createdAt  DateTime          @default(now())
+  advance    TechnicianAdvance @relation(fields: [advanceId], references: [id], onDelete: Cascade)
+
+  @@index([advanceId])
+  @@index([month, year])
+  @@map("advance_adjustments")
+}
+
+// ---------------------------------------------------------------------------
+// Daily accounts (Phase 4) — a digital version of the manual accounts book.
+// Opening/closing balances are DERIVED from the opening-balance anchor plus the
+// transactions, so historical edits stay consistent automatically.
+// ---------------------------------------------------------------------------
+
+enum TransactionType {
+  INCOME
+  EXPENSE
+}
+
+model TransactionCategory {
+  id           String               @id @default(cuid())
+  name         String
+  type         TransactionType
+  isSystem     Boolean              @default(false)
+  isActive     Boolean              @default(true)
+  createdAt    DateTime             @default(now())
+  updatedAt    DateTime             @updatedAt
+  transactions AccountTransaction[]
+
+  @@unique([name, type])
+  @@map("transaction_categories")
+}
+
+model AccountTransaction {
+  id            String              @id @default(cuid())
+  date          DateTime // the accounting day, stored at UTC midnight
+  type          TransactionType
+  categoryId    String?
+  description   String
+  amount        Float               @default(0)
+  userId        String? // linked technician/employee, when applicable
+  paymentMethod String?
+  referenceNo   String?
+  remarks       String?
+  createdBy     String?
+  updatedBy     String?
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  category      TransactionCategory? @relation(fields: [categoryId], references: [id], onDelete: SetNull)
+  user          User?               @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([type, date])
+  @@index([categoryId])
+  @@index([userId])
+  @@map("account_transactions")
+}
+
+model OpeningBalance {
+  id        String   @id @default(cuid())
+  startDate DateTime // the day the accounts system starts, at UTC midnight
+  amount    Float    @default(0)
+  remarks   String?
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("opening_balance")
+}
+
+// ---------------------------------------------------------------------------
+// Billing (quotations & invoices). Customer and product particulars are entered
+// manually and stored inline — no customer master, no inventory. One unified
+// document table discriminated by docType keeps the three document types DRY.
+// ---------------------------------------------------------------------------
+
+enum BillingDocType {
+  QUOTATION
+  GST_INVOICE
+  NON_GST_INVOICE
+}
+
+enum BillingStatus {
+  DRAFT
+  ISSUED
+  CANCELLED
+}
+
+model BillingDocument {
+  id        String         @id @default(cuid())
+  docType   BillingDocType
+  docNumber String         @unique
+  docDate   DateTime
+  status    BillingStatus  @default(DRAFT)
+
+  // Customer (manual, inline)
+  customerName      String
+  customerCompany   String?
+  customerPhone     String?
+  customerEmail     String?
+  billingAddress    String?
+  customerState     String?
+  customerStateCode String?
+  customerGstin     String?
+
+  // Tax context + company snapshot (so historic documents never change)
+  placeOfSupply    String?
+  isInterState     Boolean @default(false)
+  companyName      String?
+  companyAddress   String?
+  companyPhone     String?
+  companyEmail     String?
+  companyGstin     String?
+  companyState     String?
+  companyStateCode String?
+  bankDetails      String?
+
+  // Optional electronics header fields (from invoice sample)
+  itemModel       String?
+  itemSerial      String?
+  itemProductType String?
+
+  // Totals (server-computed, rounded to paise)
+  subTotal      Float   @default(0)
+  cgstTotal     Float   @default(0)
+  sgstTotal     Float   @default(0)
+  igstTotal     Float   @default(0)
+  taxTotal      Float   @default(0)
+  roundOff      Float   @default(0)
+  grandTotal    Float   @default(0)
+  amountInWords String?
+
+  // Payment (display only — never posted to accounts)
+  balanceReceived Float @default(0)
+  balanceDue      Float @default(0)
+
+  terms               String?
+  authorisedSignatory String?
+  notes               String?
+  createdBy           String?
+  updatedBy           String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  items               BillingDocumentItem[]
+
+  @@index([docType, docDate])
+  @@index([customerName])
+  @@map("billing_documents")
+}
+
+model BillingDocumentItem {
+  id          String  @id @default(cuid())
+  documentId  String
+  serial      Int
+  particulars String
+  hsnCode     String?
+  quantity    Float   @default(1)
+  unit        String?
+  unitPrice   Float   @default(0)
+  gstRate     Float   @default(0)
+  lineAmount  Float   @default(0)
+  lineCgst    Float   @default(0)
+  lineSgst    Float   @default(0)
+  lineIgst    Float   @default(0)
+  document    BillingDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("billing_document_items")
+}
+
+// Atomic per-type, per-financial-year numbering (e.g. INV/2026-27/044).
+model DocumentSequence {
+  id            String         @id @default(cuid())
+  docType       BillingDocType
+  financialYear String
+  prefix        String
+  lastNumber    Int            @default(0)
+
+  @@unique([docType, financialYear])
+  @@map("document_sequences")
+}
+
+// Stored monthly P&L snapshot (Phase 8). One row per month, generated
+// automatically on the 1st (or manually). payload holds the full report JSON.
+model MonthlyFinancialReport {
+  id                String   @id @default(cuid())
+  month             Int
+  year              Int
+  openingBalance    Float    @default(0)
+  closingBalance    Float    @default(0)
+  totalIncome       Float    @default(0)
+  recognisedExpense Float    @default(0)
+  netProfit         Float    @default(0)
+  profitMargin      Float    @default(0)
+  payload           Json
+  status            String   @default("GENERATED") // PENDING | GENERATED | FAILED
+  error             String?
+  revision          Int      @default(1)
+  generatedBy       String?
+  generatedAt       DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([month, year])
+  @@map("monthly_financial_reports")
+}
+
+// Manual monthly incentive for a technician (Phase 3). One row per technician per
+// month; editing updates the same row. Reflected in the final payable salary.
+model TechnicianIncentive {
+  id        String   @id @default(cuid())
+  userId    String
+  month     Int
+  year      Int
+  amount    Float    @default(0)
+  remarks   String?
+  createdBy String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, month, year])
+  @@index([month, year])
+  @@map("technician_incentives")
 }
 
 model DailyDistance {
@@ -176,6 +437,12 @@ model SalaryRecord {
   leaveDeductions           Float        @default(0)
   weekendDeductions         Float        @default(0)
   uninformedLeaveDeductions Float        @default(0)
+  // Phase 2 — explicit breakdown so the stored components reconcile to totalSalary
+  absentDeductions          Float        @default(0)
+  sandwichDeductions        Float        @default(0)
+  halfDayDeductions         Float        @default(0)
+  halfDays                  Int          @default(0)
+  incentiveAmount           Float        @default(0)
   totalSalary               Float
   workingDays               Int
   presentDays               Int
@@ -206,10 +473,33 @@ model SystemSettings {
   autoDeductLeave      Boolean    @default(true)
   weekendDays          String[]   @default(["SUNDAY"])
   holidayDates         DateTime[]
+  // Attendance policy (Phase 2 — client-confirmed, admin-configurable in Settings)
+  reportingTime             String  @default("10:00") // official reporting time
+  graceMinutes              Int     @default(0)       // lateness tolerated before any deduction
+  lateDeductionType         String  @default("PROPORTIONAL") // PROPORTIONAL | FIXED | NONE
+  lateFixedAmount           Float   @default(0)       // used only when lateDeductionType = FIXED
+  halfDayThresholdMinutes   Int     @default(240)     // lateness beyond which a present day becomes a half-day
+  halfDayDeductionFraction  Float   @default(0.5)     // fraction of a day's pay deducted for a half-day
+  unpaidLeaveDeductsFullDay Boolean @default(true)    // UNPAID leave deducts a full day like an absence
+  approvedLateWaivesDeduction Boolean @default(true)  // an approved late request waives that day's late deduction
   companyName          String     @default("Ruba Agencies")
   companyAddress       String?
   companyPhone         String?
   companyEmail         String?
+  // Billing settings (reused for quotations & invoices)
+  companyGstin          String?
+  companyState          String?
+  companyStateCode      String?
+  bankName              String?
+  bankAccountNo         String?
+  bankIfsc              String?
+  bankBranch            String?
+  defaultGstRate        Float      @default(18)
+  defaultQuotationTerms String?
+  defaultInvoiceTerms   String?
+  quotationPrefix       String     @default("QUO")
+  invoicePrefix         String     @default("INV")
+  nonGstPrefix          String     @default("BOS")
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
 

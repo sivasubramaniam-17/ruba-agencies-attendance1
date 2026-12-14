@@ -44,6 +44,10 @@ import {
   MapPin,
   Route,
   PlayCircle,
+  Wallet,
+  HandCoins,
+  BarChart3,
+  ReceiptText,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import Link from "next/link"
@@ -108,6 +112,69 @@ const adminMenuItems = [
     title: "Salary Management",
     url: "/admin/salary",
     icon: DollarSign,
+  },
+  {
+    title: "Technician Advances",
+    url: "/admin/advances",
+    icon: HandCoins,
+  },
+  {
+    title: "Accounts",
+    icon: Wallet,
+    items: [
+      {
+        title: "Accounts Dashboard",
+        url: "/admin/accounts",
+      },
+      {
+        title: "Daily Accounts Book",
+        url: "/admin/accounts/book",
+      },
+      {
+        title: "Transaction Categories",
+        url: "/admin/accounts/categories",
+      },
+    ],
+  },
+  {
+    title: "Billing",
+    icon: ReceiptText,
+    items: [
+      {
+        title: "Quotations",
+        url: "/admin/billing/quotations",
+      },
+      {
+        title: "GST Invoices",
+        url: "/admin/billing/gst-invoices",
+      },
+      {
+        title: "Without GST Invoices",
+        url: "/admin/billing/non-gst-invoices",
+      },
+      {
+        title: "Billing Settings",
+        url: "/admin/billing/settings",
+      },
+    ],
+  },
+  {
+    title: "Reports",
+    icon: BarChart3,
+    items: [
+      {
+        title: "Technician Expense Report",
+        url: "/admin/reports/technician-expense",
+      },
+      {
+        title: "Monthly Financial Report",
+        url: "/admin/reports/financial",
+      },
+      {
+        title: "Report History",
+        url: "/admin/reports/history",
+      },
+    ],
   },
   {
     title: "Live Tracking",
@@ -288,6 +355,17 @@ export function AppSidebar() {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
+          </SidebarMenuItem>
+
+          {/* Always-visible logout */}
+          <SidebarMenuItem>
+            <SidebarMenuButton
+              onClick={() => signOut({ callbackUrl: "/" })}
+              className="my-0.5 rounded-xl font-medium text-red-600 transition-all hover:bg-red-50 hover:text-red-700"
+            >
+              <LogOut className="h-4 w-4" />
+              <span>Log out</span>
+            </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
       </SidebarFooter>
