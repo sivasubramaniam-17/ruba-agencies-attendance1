@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
+import { usePathname } from "next/navigation";
 import { Capacitor } from "@capacitor/core";
 import { Button } from "@/components/ui/button";
 
@@ -10,6 +11,7 @@ const APK_URL =
 
 export default function AppDownloadButton() {
   const [show, setShow] = useState(false);
+  const pathname = usePathname();
 
   useEffect(() => {
     // No point offering the download when already inside the native app.
@@ -17,10 +19,11 @@ export default function AppDownloadButton() {
     setShow(true);
   }, []);
 
-  if (!show) return null;
+  // Never show on printable document pages (it would clutter the PDF/preview).
+  if (!show || pathname?.startsWith("/print")) return null;
 
   return (
-    <div className="fixed bottom-4 right-4 z-50">
+    <div className="fixed bottom-4 right-4 z-50 no-print">
       <Button
         asChild
         size="sm"

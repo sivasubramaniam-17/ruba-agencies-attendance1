@@ -47,6 +47,7 @@ import {
   Wallet,
   HandCoins,
   BarChart3,
+  ReceiptText,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import Link from "next/link"
@@ -132,6 +133,28 @@ const adminMenuItems = [
       {
         title: "Transaction Categories",
         url: "/admin/accounts/categories",
+      },
+    ],
+  },
+  {
+    title: "Billing",
+    icon: ReceiptText,
+    items: [
+      {
+        title: "Quotations",
+        url: "/admin/billing/quotations",
+      },
+      {
+        title: "GST Invoices",
+        url: "/admin/billing/gst-invoices",
+      },
+      {
+        title: "Without GST Invoices",
+        url: "/admin/billing/non-gst-invoices",
+      },
+      {
+        title: "Billing Settings",
+        url: "/admin/billing/settings",
       },
     ],
   },

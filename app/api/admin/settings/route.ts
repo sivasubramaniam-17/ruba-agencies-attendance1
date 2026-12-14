@@ -96,6 +96,23 @@ export async function PUT(request: NextRequest) {
         : Boolean(approvedLateWaivesDeduction),
     }
 
+    // Billing settings — only include keys actually present so an attendance-only
+    // save never wipes billing fields (and vice versa). Prisma ignores undefined.
+    const billing: Record<string, unknown> = {}
+    const strKeys = [
+      "companyName", "companyAddress", "companyPhone", "companyEmail",
+      "companyGstin", "companyState", "companyStateCode",
+      "bankName", "bankAccountNo", "bankIfsc", "bankBranch",
+      "defaultQuotationTerms", "defaultInvoiceTerms",
+      "quotationPrefix", "invoicePrefix", "nonGstPrefix",
+    ]
+    for (const k of strKeys) {
+      if (data[k] !== undefined) billing[k] = data[k] === "" ? null : String(data[k])
+    }
+    if (data.defaultGstRate !== undefined) {
+      billing.defaultGstRate = Number.parseFloat(data.defaultGstRate?.toString() || "18") || 18
+    }
+
     // Check if settings exist
     const existingSettings = await prisma.systemSettings.findFirst()
     console.log("Existing settings:", existingSettings)
@@ -113,6 +130,7 @@ export async function PUT(request: NextRequest) {
           autoDeductLateArrival: Boolean(autoDeductLateArrival),
           autoDeductLeave: Boolean(autoDeductLeave),
           ...policy,
+          ...billing,
           updatedAt: new Date(),
         },
       })
@@ -127,6 +145,7 @@ export async function PUT(request: NextRequest) {
           autoDeductLateArrival: Boolean(autoDeductLateArrival),
           autoDeductLeave: Boolean(autoDeductLeave),
           ...policy,
+          ...billing,
           weekendDays: ["SUNDAY"],
           companyName: "Ruba Agencies",
         },

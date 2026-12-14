@@ -147,6 +147,118 @@ model OpeningBalance {
   @@map("opening_balance")
 }
 
+// ---------------------------------------------------------------------------
+// Billing (quotations & invoices). Customer and product particulars are entered
+// manually and stored inline — no customer master, no inventory. One unified
+// document table discriminated by docType keeps the three document types DRY.
+// ---------------------------------------------------------------------------
+
+enum BillingDocType {
+  QUOTATION
+  GST_INVOICE
+  NON_GST_INVOICE
+}
+
+enum BillingStatus {
+  DRAFT
+  ISSUED
+  CANCELLED
+}
+
+model BillingDocument {
+  id        String         @id @default(cuid())
+  docType   BillingDocType
+  docNumber String         @unique
+  docDate   DateTime
+  status    BillingStatus  @default(DRAFT)
+
+  // Customer (manual, inline)
+  customerName      String
+  customerCompany   String?
+  customerPhone     String?
+  customerEmail     String?
+  billingAddress    String?
+  customerState     String?
+  customerStateCode String?
+  customerGstin     String?
+
+  // Tax context + company snapshot (so historic documents never change)
+  placeOfSupply    String?
+  isInterState     Boolean @default(false)
+  companyName      String?
+  companyAddress   String?
+  companyPhone     String?
+  companyEmail     String?
+  companyGstin     String?
+  companyState     String?
+  companyStateCode String?
+  bankDetails      String?
+
+  // Optional electronics header fields (from invoice sample)
+  itemModel       String?
+  itemSerial      String?
+  itemProductType String?
+
+  // Totals (server-computed, rounded to paise)
+  subTotal      Float   @default(0)
+  cgstTotal     Float   @default(0)
+  sgstTotal     Float   @default(0)
+  igstTotal     Float   @default(0)
+  taxTotal      Float   @default(0)
+  roundOff      Float   @default(0)
+  grandTotal    Float   @default(0)
+  amountInWords String?
+
+  // Payment (display only — never posted to accounts)
+  balanceReceived Float @default(0)
+  balanceDue      Float @default(0)
+
+  terms               String?
+  authorisedSignatory String?
+  notes               String?
+  createdBy           String?
+  updatedBy           String?
+  createdAt           DateTime              @default(now())
+  updatedAt           DateTime              @updatedAt
+  items               BillingDocumentItem[]
+
+  @@index([docType, docDate])
+  @@index([customerName])
+  @@map("billing_documents")
+}
+
+model BillingDocumentItem {
+  id          String  @id @default(cuid())
+  documentId  String
+  serial      Int
+  particulars String
+  hsnCode     String?
+  quantity    Float   @default(1)
+  unit        String?
+  unitPrice   Float   @default(0)
+  gstRate     Float   @default(0)
+  lineAmount  Float   @default(0)
+  lineCgst    Float   @default(0)
+  lineSgst    Float   @default(0)
+  lineIgst    Float   @default(0)
+  document    BillingDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@map("billing_document_items")
+}
+
+// Atomic per-type, per-financial-year numbering (e.g. INV/2026-27/044).
+model DocumentSequence {
+  id            String         @id @default(cuid())
+  docType       BillingDocType
+  financialYear String
+  prefix        String
+  lastNumber    Int            @default(0)
+
+  @@unique([docType, financialYear])
+  @@map("document_sequences")
+}
+
 // Stored monthly P&L snapshot (Phase 8). One row per month, generated
 // automatically on the 1st (or manually). payload holds the full report JSON.
 model MonthlyFinancialReport {
@@ -374,6 +486,20 @@ model SystemSettings {
   companyAddress       String?
   companyPhone         String?
   companyEmail         String?
+  // Billing settings (reused for quotations & invoices)
+  companyGstin          String?
+  companyState          String?
+  companyStateCode      String?
+  bankName              String?
+  bankAccountNo         String?
+  bankIfsc              String?
+  bankBranch            String?
+  defaultGstRate        Float      @default(18)
+  defaultQuotationTerms String?
+  defaultInvoiceTerms   String?
+  quotationPrefix       String     @default("QUO")
+  invoicePrefix         String     @default("INV")
+  nonGstPrefix          String     @default("BOS")
   createdAt            DateTime   @default(now())
   updatedAt            DateTime   @updatedAt
 
