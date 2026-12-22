@@ -47,13 +47,28 @@ export async function POST(request: NextRequest) {
     }
 
     const data = await request.json();
-    const { userId, month, year, amount, remarks } = data;
+    const { userId, month, year, amount, remarks, items } = data;
 
     if (!userId || !month || !year) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    const amountNum = Number(amount);
+    // Normalise the line items and compute the total on the server (never trust
+    // a client-submitted total). Falls back to a single `amount` if no items.
+    let normalizedItems: { description: string; amount: number }[] | null = null;
+    let amountNum: number;
+    if (Array.isArray(items)) {
+      normalizedItems = items
+        .map((it: { description?: string; amount?: unknown }) => ({
+          description: String(it?.description ?? "").trim(),
+          amount: Number(it?.amount) || 0,
+        }))
+        .filter((it) => it.description || it.amount > 0);
+      amountNum = Math.round(normalizedItems.reduce((s, it) => s + it.amount, 0) * 100) / 100;
+    } else {
+      amountNum = Number(amount) || 0;
+    }
+
     if (Number.isNaN(amountNum) || amountNum < 0) {
       return NextResponse.json({ error: "Incentive amount must be a non-negative number" }, { status: 400 });
     }
@@ -67,11 +82,13 @@ export async function POST(request: NextRequest) {
         month: Number(month),
         year: Number(year),
         amount: amountNum,
+        items: normalizedItems ?? undefined,
         remarks: remarks || null,
         createdBy: session.user.id,
       },
       update: {
         amount: amountNum,
+        items: normalizedItems ?? undefined,
         remarks: remarks || null,
       },
     });
