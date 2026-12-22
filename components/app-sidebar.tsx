@@ -48,6 +48,7 @@ import {
   HandCoins,
   BarChart3,
   ReceiptText,
+  ClipboardCheck,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import Link from "next/link"
@@ -117,6 +118,11 @@ const adminMenuItems = [
     title: "Technician Advances",
     url: "/admin/advances",
     icon: HandCoins,
+  },
+  {
+    title: "Call Verification",
+    url: "/admin/verification",
+    icon: ClipboardCheck,
   },
   {
     title: "Accounts",

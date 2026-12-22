@@ -41,8 +41,39 @@ model User {
   incentives           TechnicianIncentive[]
   accountTransactions  AccountTransaction[]
   advances             TechnicianAdvance[]
+  verificationsAsTechnician ServiceVerification[] @relation("VerificationTechnician")
+  verificationsAsCco        ServiceVerification[] @relation("VerificationCco")
 
   @@map("users")
+}
+
+// Service verification register (digital version of the manual job book).
+// Customer details are typed manually; technician and CCO (who closed the call)
+// are selected from the existing employees.
+model ServiceVerification {
+  id           String   @id @default(cuid())
+  date         DateTime
+  customerName String
+  area         String?
+  phoneNumber  String?
+  brand        String?
+  jobType      String? // Installation | Repair (INS/REP)
+  accessories  String?
+  payment      String? // free text: amount or status (manual, like the sheet)
+  inOut        String? // IN | OUT
+  technicianId String?
+  ccoId        String? // employee who closed the call
+  remark       String?
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  technician   User?    @relation("VerificationTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+  cco          User?    @relation("VerificationCco", fields: [ccoId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([technicianId])
+  @@index([ccoId])
+  @@map("service_verifications")
 }
 
 // Technician advance register (Phase 6). Authoritative source for advances and
@@ -291,7 +322,8 @@ model TechnicianIncentive {
   userId    String
   month     Int
   year      Int
-  amount    Float    @default(0)
+  amount    Float    @default(0) // total = sum of items
+  items     Json? // [{ description, amount }] breakdown of the incentive
   remarks   String?
   createdBy String?
   createdAt DateTime @default(now())

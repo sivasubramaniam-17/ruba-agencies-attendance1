@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Separator } from "@/components/ui/separator";
-import { Calculator, DollarSign, Users } from "lucide-react";
+import { Calculator, DollarSign, Users, Plus, Trash2 } from "lucide-react";
 import { PageHeader } from "@/components/page-header"
 import { useToast } from "@/hooks/use-toast";
 import { getMonthDetails, getCurrentMonthYear } from "@/lib/date-utils";
@@ -90,10 +90,18 @@ export function SalaryManagement() {
   );
   const [loading, setLoading] = useState(false);
   const [calculating, setCalculating] = useState(false);
-  const [incentive, setIncentive] = useState<number>(0);
-  const [incentiveRemarks, setIncentiveRemarks] = useState<string>("");
+  const [incentiveItems, setIncentiveItems] = useState<{ description: string; amount: string }[]>([
+    { description: "", amount: "" },
+  ]);
   const [savingIncentive, setSavingIncentive] = useState(false);
   const { toast } = useToast();
+
+  // Running total of the incentive line items.
+  const incentive = incentiveItems.reduce((s, it) => s + (Number(it.amount) || 0), 0);
+  const incentivePayload = () =>
+    incentiveItems
+      .filter((it) => it.description.trim() || Number(it.amount) > 0)
+      .map((it) => ({ description: it.description.trim(), amount: Number(it.amount) || 0 }));
 
   useEffect(() => {
     fetchEmployees();
@@ -103,8 +111,7 @@ export function SalaryManagement() {
   // Load the saved incentive whenever the technician/month/year changes.
   useEffect(() => {
     if (!selectedEmployee) {
-      setIncentive(0);
-      setIncentiveRemarks("");
+      setIncentiveItems([{ description: "", amount: "" }]);
       return;
     }
     const controller = new AbortController();
@@ -117,8 +124,19 @@ export function SalaryManagement() {
         if (res.ok) {
           const data = await res.json();
           const row = data.incentives?.[0];
-          setIncentive(row?.amount ?? 0);
-          setIncentiveRemarks(row?.remarks ?? "");
+          if (Array.isArray(row?.items) && row.items.length) {
+            setIncentiveItems(
+              row.items.map((it: { description?: string; amount?: number }) => ({
+                description: it.description ?? "",
+                amount: String(it.amount ?? ""),
+              }))
+            );
+          } else if (row?.amount) {
+            // Legacy single-amount incentive → seed one row.
+            setIncentiveItems([{ description: row.remarks ?? "Incentive", amount: String(row.amount) }]);
+          } else {
+            setIncentiveItems([{ description: "", amount: "" }]);
+          }
         }
       } catch {
         /* ignore aborted/failed loads */
@@ -223,8 +241,7 @@ export function SalaryManagement() {
           userId: selectedEmployee,
           month: selectedMonth,
           year: selectedYear,
-          amount: incentive,
-          remarks: incentiveRemarks,
+          items: incentivePayload(),
         }),
       });
       if (response.ok) {
@@ -258,8 +275,7 @@ export function SalaryManagement() {
           userId: selectedEmployee,
           month: selectedMonth,
           year: selectedYear,
-          amount: incentive,
-          remarks: incentiveRemarks,
+          items: incentivePayload(),
         }),
       });
 
@@ -666,39 +682,75 @@ export function SalaryManagement() {
                   </span>
                 </div>
 
-                {/* Monthly Incentive entry */}
+                {/* Monthly Incentive entry — multiple line items */}
                 <div className="space-y-2 rounded-lg border border-amber-200 bg-amber-50 p-3">
-                  <h4 className="font-medium text-amber-900">Monthly Incentive</h4>
-                  <div className="grid grid-cols-2 gap-3">
-                    <div className="space-y-1">
-                      <Label htmlFor="incentiveAmount" className="text-xs">Amount (₹)</Label>
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-medium text-amber-900">Monthly Incentive</h4>
+                    <span className="text-sm font-semibold text-amber-900">
+                      Total: ₹{incentive.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    </span>
+                  </div>
+
+                  <div className="grid grid-cols-[1fr_120px_auto] gap-2 text-xs font-medium text-amber-800 px-1">
+                    <span>Description / Reason</span>
+                    <span>Amount (₹)</span>
+                    <span />
+                  </div>
+
+                  {incentiveItems.map((it, i) => (
+                    <div key={i} className="grid grid-cols-[1fr_120px_auto] gap-2 items-center">
                       <Input
-                        id="incentiveAmount"
+                        value={it.description}
+                        placeholder="e.g. Performance bonus"
+                        onChange={(e) =>
+                          setIncentiveItems((prev) =>
+                            prev.map((row, idx) => (idx === i ? { ...row, description: e.target.value } : row))
+                          )
+                        }
+                      />
+                      <Input
                         type="number"
                         min={0}
-                        value={incentive}
-                        onChange={(e) => setIncentive(Number.parseFloat(e.target.value) || 0)}
+                        value={it.amount}
+                        onChange={(e) =>
+                          setIncentiveItems((prev) =>
+                            prev.map((row, idx) => (idx === i ? { ...row, amount: e.target.value } : row))
+                          )
+                        }
                       />
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        onClick={() =>
+                          setIncentiveItems((prev) =>
+                            prev.length === 1 ? [{ description: "", amount: "" }] : prev.filter((_, idx) => idx !== i)
+                          )
+                        }
+                      >
+                        <Trash2 className="h-4 w-4 text-red-600" />
+                      </Button>
                     </div>
-                    <div className="space-y-1">
-                      <Label htmlFor="incentiveRemarks" className="text-xs">Remarks</Label>
-                      <Input
-                        id="incentiveRemarks"
-                        value={incentiveRemarks}
-                        onChange={(e) => setIncentiveRemarks(e.target.value)}
-                        placeholder="Reason (optional)"
-                      />
-                    </div>
+                  ))}
+
+                  <div className="flex items-center gap-2 pt-1">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setIncentiveItems((prev) => [...prev, { description: "", amount: "" }])}
+                      className="border-amber-300 text-amber-800 hover:bg-amber-100"
+                    >
+                      <Plus className="mr-1 h-4 w-4" /> Add Row
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={saveIncentive}
+                      disabled={savingIncentive}
+                      className="border-amber-300 text-amber-800 hover:bg-amber-100"
+                    >
+                      {savingIncentive ? "Saving..." : "Save Incentive"}
+                    </Button>
                   </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={saveIncentive}
-                    disabled={savingIncentive}
-                    className="border-amber-300 text-amber-800 hover:bg-amber-100"
-                  >
-                    {savingIncentive ? "Saving..." : "Save Incentive"}
-                  </Button>
                 </div>
 
                 {/* Net Payable (attendance salary + incentive) */}
