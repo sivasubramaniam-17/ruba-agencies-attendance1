@@ -35,19 +35,20 @@ export async function POST(request: NextRequest) {
     const now = new Date()
 
     // Resolve the late threshold from configurable settings: reporting time + grace.
+    // Reporting time is IST wall-clock, so compare in IST minutes-of-day (works on
+    // any server timezone, including UTC on Vercel).
     const settings = await prisma.systemSettings.findFirst()
     const [reportH, reportM] = (settings?.reportingTime || "10:00").split(":").map(Number)
     const graceMinutes = settings?.graceMinutes ?? 0
-    const lateThreshold = new Date()
-    lateThreshold.setHours(reportH, reportM, 0, 0)
-    lateThreshold.setMinutes(lateThreshold.getMinutes() + graceMinutes)
+    const nowMinutesIST = Math.floor((now.getTime() + 330 * 60 * 1000) / 60000) % 1440
+    const thresholdMinutesIST = reportH * 60 + reportM + graceMinutes
 
     if (action === "checkin") {
       if (attendanceRecord?.checkInTime) {
         return NextResponse.json({ error: "Already checked in today" }, { status: 400 })
       }
 
-      const isLate = now > lateThreshold
+      const isLate = nowMinutesIST > thresholdMinutesIST
 
       if (attendanceRecord) {
         attendanceRecord = await prisma.attendanceRecord.update({

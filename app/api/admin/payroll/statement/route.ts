@@ -135,11 +135,11 @@ export async function GET(request: NextRequest) {
         deduction = halfDayFraction * dailyRate;
       } else if (attendance) {
         if (attendance.checkInTime) {
-          const expected = new Date(currentDate);
-          expected.setHours(reportH, reportM, 0, 0);
+          // Reporting time is IST wall-clock → build the expected instant in IST.
+          const expectedMs = Date.UTC(year, month - 1, day, reportH, reportM, 0, 0) - 330 * 60 * 1000;
           lateMinutes = Math.max(
             0,
-            Math.floor((attendance.checkInTime.getTime() - expected.getTime()) / 60000) - graceMinutes
+            Math.floor((attendance.checkInTime.getTime() - expectedMs) / 60000) - graceMinutes
           );
         }
         if (lateWaived) {

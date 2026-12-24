@@ -161,6 +161,8 @@ export async function calculateSalary(
     const rejectedLeave = rejectedLeaveRequests.find(dayWithinLeave);
     const lateWaived =
       (settings.approvedLateWaivesDeduction ?? true) && approvedLateDates.has(dateStr);
+    // An approved half-day leave excuses that day — no late or half-day deduction.
+    const halfDayLeaveWaive = approvedLeave?.isHalfDay === true;
 
     // Skip Sundays - they are automatically non-working days with pay
     if (dayOfWeek === 0) {
@@ -197,23 +199,28 @@ export async function calculateSalary(
         consecutiveLeaveDays = 0;
       } else if (attendance.status === "HALF_DAY") {
         // Explicit half-day - deduct the configured fraction, no separate late cut.
+        // An approved half-day leave waives the deduction.
         halfDays++;
-        halfDayDeductions += halfDayFraction * dailyRate;
+        if (!halfDayLeaveWaive) halfDayDeductions += halfDayFraction * dailyRate;
         consecutiveLeaveDays = 0;
       } else {
         consecutiveLeaveDays = 0;
 
         // Compute lateness in minutes from the official reporting time + grace.
+        // The reporting time is a business-timezone (IST) wall-clock time, so build
+        // the expected check-in as a UTC instant for that IST time — otherwise on a
+        // UTC server (e.g. Vercel) the comparison is 5½ hours off and never flags late.
         let lateMinutes = 0;
         if (attendance.checkInTime) {
-          const expectedTime = new Date(currentDate);
-          expectedTime.setHours(reportH, reportM, 0, 0);
-          const lateMs = attendance.checkInTime.getTime() - expectedTime.getTime();
+          const IST_OFFSET_MS = 330 * 60 * 1000; // +05:30
+          const expectedMs = Date.UTC(year, month - 1, day, reportH, reportM, 0, 0) - IST_OFFSET_MS;
+          const lateMs = attendance.checkInTime.getTime() - expectedMs;
           lateMinutes = Math.max(0, Math.floor(lateMs / (1000 * 60)) - graceMinutes);
         }
 
-        if (lateWaived) {
-          // Approved late request — full present day, no deduction, no half-day downgrade.
+        if (lateWaived || halfDayLeaveWaive) {
+          // Approved late request or approved half-day leave — no deduction,
+          // no half-day downgrade.
           presentDays++;
         } else if (lateMinutes >= halfDayThresholdMinutes) {
           // Late beyond the half-day threshold → treat the day as a half-day.

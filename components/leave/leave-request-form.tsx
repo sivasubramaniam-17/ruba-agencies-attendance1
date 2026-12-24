@@ -22,16 +22,17 @@ export function LeaveRequestForm({ userId }: { userId: string }) {
     endDate: "",
     reason: "",
     isInformed: true,
+    isHalfDay: false,
   })
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setIsLoading(true)
 
-    if (!formData.startDate || !formData.endDate) {
+    if (!formData.startDate || (!formData.isHalfDay && !formData.endDate)) {
       toast({
         title: "Error",
-        description: "Please select both start and end dates",
+        description: formData.isHalfDay ? "Please select the date" : "Please select both start and end dates",
         variant: "destructive",
       })
       setIsLoading(false)
@@ -80,9 +81,10 @@ export function LeaveRequestForm({ userId }: { userId: string }) {
         body: JSON.stringify({
           leaveType: formData.leaveType,
           startDate: formData.startDate,
-          endDate: formData.endDate,
+          endDate: formData.isHalfDay ? formData.startDate : formData.endDate,
           reason: formData.reason,
           isInformed: formData.isInformed,
+          isHalfDay: formData.isHalfDay,
         }),
       })
 
@@ -192,19 +194,31 @@ export function LeaveRequestForm({ userId }: { userId: string }) {
               </div>
 
               <div className="space-y-2">
-                <Label className="text-violet-900 font-semibold">End Date *</Label>
+                <Label className="text-violet-900 font-semibold">End Date {formData.isHalfDay ? "" : "*"}</Label>
                 <div className="relative">
                   <Input
                     type="date"
-                    value={formData.endDate}
+                    value={formData.isHalfDay ? formData.startDate : formData.endDate}
                     onChange={(e) => setFormData((prev) => ({ ...prev, endDate: e.target.value }))}
                     min={formData.startDate || today}
-                    className="h-12 border-violet-200 focus:border-violet-500 focus:ring-violet-500 pl-10"
-                    required
+                    disabled={formData.isHalfDay}
+                    className="h-12 border-violet-200 focus:border-violet-500 focus:ring-violet-500 pl-10 disabled:opacity-60"
                   />
                   <CalendarIcon className="absolute left-3 top-1/2 transform -translate-y-1/2 h-4 w-4 text-violet-600" />
                 </div>
               </div>
+            </div>
+
+            {/* Half-day toggle */}
+            <div className="flex items-center justify-between p-4 bg-violet-50 rounded-lg border border-violet-200">
+              <div className="space-y-0.5">
+                <Label className="text-violet-900 font-semibold">Half-day leave</Label>
+                <p className="text-sm text-violet-700">Only part of a single day. An approved half-day leave is not deducted from salary.</p>
+              </div>
+              <Switch
+                checked={formData.isHalfDay}
+                onCheckedChange={(checked) => setFormData((prev) => ({ ...prev, isHalfDay: checked }))}
+              />
             </div>
 
             {/* Weekend Adjacent Warning */}

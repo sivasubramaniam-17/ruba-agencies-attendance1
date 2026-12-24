@@ -49,6 +49,7 @@ import {
   BarChart3,
   ReceiptText,
   ClipboardCheck,
+  PackageSearch,
 } from "lucide-react"
 import { signOut } from "next-auth/react"
 import Link from "next/link"
@@ -70,6 +71,11 @@ const employeeMenuItems = [
     title: "Leave Requests",
     url: "/leave",
     icon: Calendar,
+  },
+  {
+    title: "Late Requests",
+    url: "/late-approval",
+    icon: Clock,
   },
   {
     title: "My Profile",
@@ -102,6 +108,10 @@ const adminMenuItems = [
         title: "Mark Attendance",
         url: "/admin/mark-attendance",
       },
+      {
+        title: "Late Approvals",
+        url: "/admin/late-approval",
+      },
     ],
   },
   {
@@ -123,6 +133,11 @@ const adminMenuItems = [
     title: "Call Verification",
     url: "/admin/verification",
     icon: ClipboardCheck,
+  },
+  {
+    title: "Entry Note",
+    url: "/admin/product-register",
+    icon: PackageSearch,
   },
   {
     title: "Accounts",
@@ -175,6 +190,14 @@ const adminMenuItems = [
       {
         title: "Monthly Financial Report",
         url: "/admin/reports/financial",
+      },
+      {
+        title: "Weekly Install / Repair",
+        url: "/admin/reports/weekly-brand",
+      },
+      {
+        title: "Technician Performance",
+        url: "/admin/reports/technician-performance",
       },
       {
         title: "Report History",
