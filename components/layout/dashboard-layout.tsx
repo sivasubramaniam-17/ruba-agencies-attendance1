@@ -127,7 +127,7 @@ export function DashboardLayout({ children }: DashboardLayoutProps) {
         </header>
 
         {/* Main content */}
-        <main className="flex-1 p-3 sm:p-4 lg:p-6 bg-gradient-to-br from-violet-50/40 via-white to-fuchsia-50/30 min-h-[calc(100vh-4rem)]">
+        <main className="flex-1 min-w-0 p-3 sm:p-4 lg:p-6 bg-gradient-to-br from-violet-50/40 via-white to-fuchsia-50/30 min-h-[calc(100vh-4rem)]">
           {children}
         </main>
       </SidebarInset>

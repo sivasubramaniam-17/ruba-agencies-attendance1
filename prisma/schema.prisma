@@ -43,8 +43,88 @@ model User {
   advances             TechnicianAdvance[]
   verificationsAsTechnician ServiceVerification[] @relation("VerificationTechnician")
   verificationsAsCco        ServiceVerification[] @relation("VerificationCco")
+  productRegisters          ProductRegister[]     @relation("ProductRegisterTechnician")
+  weeklyTallies             WeeklyBrandTally[]    @relation("WeeklyTallyTechnician")
+  performances              TechnicianPerformance[] @relation("TechPerfTechnician")
 
   @@map("users")
+}
+
+// Manual technician performance tally (accessories + weekly install/repair), per month.
+model TechnicianPerformance {
+  id              String   @id @default(cuid())
+  month           Int
+  year            Int
+  technicianId    String?
+  adjustableClamp Int      @default(0)
+  stabilizer      Int      @default(0)
+  hdmiCable       Int      @default(0)
+  w1Ins           Int      @default(0)
+  w1Rep           Int      @default(0)
+  w2Ins           Int      @default(0)
+  w2Rep           Int      @default(0)
+  w3Ins           Int      @default(0)
+  w3Rep           Int      @default(0)
+  w4Ins           Int      @default(0)
+  w4Rep           Int      @default(0)
+  createdBy       String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  technician      User?    @relation("TechPerfTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+
+  @@index([month, year])
+  @@index([technicianId])
+  @@map("technician_performance")
+}
+
+// Manual weekly Installation / Repair tally by technician + brand, per month.
+model WeeklyBrandTally {
+  id           String   @id @default(cuid())
+  month        Int
+  year         Int
+  technicianId String?
+  brand        String
+  w1Ins        Int      @default(0)
+  w1Rep        Int      @default(0)
+  w2Ins        Int      @default(0)
+  w2Rep        Int      @default(0)
+  w3Ins        Int      @default(0)
+  w3Rep        Int      @default(0)
+  w4Ins        Int      @default(0)
+  w4Rep        Int      @default(0)
+  createdBy    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  technician   User?    @relation("WeeklyTallyTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+
+  @@index([month, year])
+  @@index([technicianId])
+  @@map("weekly_brand_tally")
+}
+
+// Product inward / return register (defective products received for service and
+// returned). Manual entry; technician is selected from employees.
+model ProductRegister {
+  id              String    @id @default(cuid())
+  date            DateTime
+  customerDetails String?
+  product         String? // brand (TCL, Elista, Akai…)
+  modelNum        String?
+  condition       String? // Panel, Main Board, Power Board…
+  accessories     String?
+  technicianId    String?
+  returnDate      DateTime?
+  returnStatus    String? // Defect Return | Pick-up Done | Delivered Receive…
+  signature       String?
+  remark          String?
+  createdBy       String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  technician      User?     @relation("ProductRegisterTechnician", fields: [technicianId], references: [id], onDelete: SetNull)
+
+  @@index([date])
+  @@index([technicianId])
+  @@map("product_register")
 }
 
 // Service verification register (digital version of the manual job book).
@@ -423,6 +503,7 @@ model LeaveRequest {
   reason          String
   status          LeaveRequestStatus @default(PENDING)
   isInformed      Boolean            @default(true)
+  isHalfDay       Boolean            @default(false)
   leaveCategory   String             @default("REGULAR")
   approvedBy      String?
   approvedAt      DateTime?

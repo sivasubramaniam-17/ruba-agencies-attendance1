@@ -52,18 +52,24 @@ export async function POST(request: Request) {
   }
 
   const data = await request.json()
-  const { leaveType, startDate, endDate, reason, isInformed } = data
+  const { leaveType, startDate, endDate, reason, isInformed, isHalfDay } = data
 
   try {
+    // A half-day leave is a single day; otherwise count the inclusive day range.
+    const halfDay = Boolean(isHalfDay)
+    const end = halfDay ? startDate : endDate
     const leaveRequest = await prisma.leaveRequest.create({
       data: {
         userId: user.id,
         leaveType,
         startDate: new Date(startDate),
-        endDate: new Date(endDate),
-        totalDays: Math.ceil((new Date(endDate).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1,
+        endDate: new Date(end),
+        totalDays: halfDay
+          ? 1
+          : Math.ceil((new Date(end).getTime() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24)) + 1,
         reason,
         isInformed,
+        isHalfDay: halfDay,
         status: "PENDING",
       },
     })

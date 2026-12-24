@@ -32,12 +32,14 @@ export async function POST(request: NextRequest) {
     const attendanceDate = new Date(date)
     attendanceDate.setHours(0, 0, 0, 0)
 
+    // Typed times are IST wall-clock → parse them as IST so the stored instant is
+    // correct regardless of server timezone (UTC on Vercel).
+    const toIst = (t: string) => new Date(`${date}T${t.length === 5 ? `${t}:00` : t}+05:30`)
+
     // Calculate total hours if both check-in and check-out times are provided
     let totalHours = null
     if (checkInTime && checkOutTime) {
-      const checkIn = new Date(`${date}T${checkInTime}`)
-      const checkOut = new Date(`${date}T${checkOutTime}`)
-      totalHours = (checkOut.getTime() - checkIn.getTime()) / (1000 * 60 * 60)
+      totalHours = (toIst(checkOutTime).getTime() - toIst(checkInTime).getTime()) / (1000 * 60 * 60)
     }
 
     // Derive lateness from the actual check-in against the configured reporting
@@ -47,11 +49,8 @@ export async function POST(request: NextRequest) {
     const graceMinutes = settings?.graceMinutes ?? 0
     let isLate = status === "LATE"
     if (checkInTime) {
-      const checkIn = new Date(`${date}T${checkInTime}`)
-      const threshold = new Date(`${date}T${checkInTime}`)
-      threshold.setHours(reportH, reportM, 0, 0)
-      threshold.setMinutes(threshold.getMinutes() + graceMinutes)
-      isLate = checkIn.getTime() > threshold.getTime()
+      const checkInMin = Math.floor((toIst(checkInTime).getTime() + 330 * 60 * 1000) / 60000) % 1440
+      isLate = checkInMin > reportH * 60 + reportM + graceMinutes
     }
 
     // Check if attendance record already exists
@@ -71,8 +70,8 @@ export async function POST(request: NextRequest) {
         where: { id: existingRecord.id },
         data: {
           status,
-          checkInTime: checkInTime ? new Date(`${date}T${checkInTime}`) : null,
-          checkOutTime: checkOutTime ? new Date(`${date}T${checkOutTime}`) : null,
+          checkInTime: checkInTime ? toIst(checkInTime) : null,
+          checkOutTime: checkOutTime ? toIst(checkOutTime) : null,
           totalHours,
       
           notes,
@@ -91,8 +90,8 @@ export async function POST(request: NextRequest) {
           userId: employee.id,
           date: attendanceDate,
           status,
-          checkInTime: checkInTime ? new Date(`${date}T${checkInTime}`) : null,
-          checkOutTime: checkOutTime ? new Date(`${date}T${checkOutTime}`) : null,
+          checkInTime: checkInTime ? toIst(checkInTime) : null,
+          checkOutTime: checkOutTime ? toIst(checkOutTime) : null,
           totalHours,
       
           notes,
