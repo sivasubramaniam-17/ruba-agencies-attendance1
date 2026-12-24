@@ -37,6 +37,10 @@ jobs:
 
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # Don't install the obsolete "tools" package (removed from the SDK repo,
+          # which made the default setup fail). Gradle fetches build-tools/platforms.
+          packages: "platform-tools"
 
       - name: Sync Capacitor (config + plugins into android/)
         run: npx cap sync android
